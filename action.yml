@@ -1,0 +1,61 @@
+name: Simzo phone test
+author: Edgenix
+description: Run your Android or iOS app on a Simzo cloud phone, run a test, and post the result, replay and video on the PR.
+branding: { icon: smartphone, color: green }
+
+inputs:
+  api-key: { description: "Simzo API key (store it as a secret)", required: true }
+  app: { description: "Path to an .apk/.apks/.ipa, or an https:// link to one", required: true }
+  steps: { description: "Path to a steps.json (a list of Simzo actions). Without steps or flow, the app is opened and pictured.", required: false, default: "" }
+  flow: { description: "Path to a Maestro flow .yaml, instead of steps", required: false, default: "" }
+  platform: { description: "android or ios (default: from the app file)", required: false, default: "" }
+  device: { description: "Device profile id, for example pixel_7_api36 (default: one that is ready now)", required: false, default: "" }
+  record: { description: "Keep a video of the run (Android only; ignored on iOS)", required: false, default: "true" }
+  comment: { description: "Post or update one comment on the pull request", required: false, default: "true" }
+  name: { description: "Test run name", required: false, default: "" }
+  project: { description: "Simzo project id (default: your personal project)", required: false, default: "" }
+  timeout-minutes: { description: "How long to wait for the test", required: false, default: "20" }
+  api-url: { description: "Simzo API", required: false, default: "https://api.simzo.dev" }
+  github-token: { description: "Token for the PR comment (needs pull-requests: write)", required: false, default: "${{ github.token }}" }
+
+outputs:
+  status: { description: "passed, failed, error, cancelled or unsupported", value: "${{ steps.run.outputs.status }}" }
+  session-id: { description: "Simzo session id", value: "${{ steps.run.outputs.session-id }}" }
+  test-run-id: { description: "Simzo test run id", value: "${{ steps.run.outputs.test-run-id }}" }
+  replay-url: { description: "Session replay page", value: "${{ steps.run.outputs.replay-url }}" }
+  video-url: { description: "The video, as a GitHub artifact", value: "${{ steps.video.outputs.artifact-url }}" }
+  comment-url: { description: "The PR comment", value: "${{ steps.comment.outputs.comment-url }}" }
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/dist/index.js" run
+      env:
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_APP: ${{ inputs.app }}
+        INPUT_STEPS: ${{ inputs.steps }}
+        INPUT_FLOW: ${{ inputs.flow }}
+        INPUT_PLATFORM: ${{ inputs.platform }}
+        INPUT_DEVICE: ${{ inputs.device }}
+        INPUT_RECORD: ${{ inputs.record }}
+        INPUT_NAME: ${{ inputs.name }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+    - id: video
+      if: always() && steps.run.outputs.video-file != ''
+      uses: actions/upload-artifact@v7
+      with:
+        path: ${{ steps.run.outputs.video-file }}
+        archive: false
+        if-no-files-found: ignore
+    - id: comment
+      if: always() && inputs.comment == 'true' && github.event.pull_request && steps.run.outputs.result-file != ''
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/dist/index.js" comment
+      env:
+        INPUT_RESULT_FILE: ${{ steps.run.outputs.result-file }}
+        INPUT_VIDEO_URL: ${{ steps.video.outputs.artifact-url }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
