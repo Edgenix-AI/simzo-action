@@ -64,5 +64,7 @@ Outputs: `status`, `session-id`, `test-run-id`, `replay-url`, `video-url`, `comm
 
 ## Good to know
 
+- When all your phones are in use, the job waits up to 20 minutes for a free one.
+- If the job is cancelled, the phone stops too.
 - Pull requests from forks get no secrets, so the test cannot run there.
 - Use test accounts and test data. The app and its video are stored in your Simzo project.

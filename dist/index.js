@@ -840,6 +840,9 @@ async function act(api, sessionId, body, maxS, query = {}) {
   return a;
 }
 
+// src/busy.ts
+var phonesBusy = (e) => e instanceof SimzoError && (e.code === "queue_full" || e.code === "quota_exceeded" && Array.isArray(e.details?.sessions));
+
 // src/comment.ts
 var ICON = { passed: "✅", failed: "❌", error: "❌", skipped: "⏭️", unsupported: "⚠️", cancelled: "⚪", running: "⏳", pending: "⏳" };
 var secs = (ms) => ms == null ? "" : `${(ms / 1000).toFixed(1)} s`;
@@ -887,6 +890,21 @@ var output = (k, v) => process.env.GITHUB_OUTPUT && appendFileSync(process.env.G
 var log = (m) => console.log(m);
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var resultFile = () => join(process.env.RUNNER_TEMP ?? ".", "simzo-result.json");
+function file(name, path) {
+  try {
+    return readFileSync(path);
+  } catch {
+    throw new Error(`${name}: no file at ${path} (from ${process.cwd()})`);
+  }
+}
+function stepsFrom(path) {
+  const text = file("steps", path).toString("utf8");
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new Error(`steps: ${path} is not valid JSON: ${e.message}`);
+  }
+}
 var SMOKE = [{ type: "screenshot", settle: "stable", settle_ms: 1e4 }];
 var ENDED = ["completed", "failed", "cancelled", "expired"];
 async function run() {
@@ -906,8 +924,10 @@ async function run() {
   let s;
   let recorded = false;
   try {
+    const bytes = /^https?:\/\//i.test(app) ? null : file("app", app);
+    const test = flow ? { kind: "maestro", flow_yaml: file("flow", flow).toString("utf8") } : { kind: "steps", steps: steps ? stepsFrom(steps) : SMOKE };
     const projectId = input("project") || unwrap(await api.GET("/v1/me")).personal_project_id;
-    const build = /^https?:\/\//i.test(app) ? unwrap(await api.POST("/v1/projects/{projectId}/builds/from-url", { params: { path: { projectId } }, body: { url: app } })) : (await uploadBuild({ baseUrl, token }, projectId, readFileSync(app), basename(app))).build;
+    const build = !bytes ? unwrap(await api.POST("/v1/projects/{projectId}/builds/from-url", { params: { path: { projectId } }, body: { url: app } })) : (await uploadBuild({ baseUrl, token }, projectId, bytes, basename(app))).build;
     r.app = build.filename;
     log(`uploaded ${build.filename} (${(build.size_bytes / 1e6).toFixed(1)} MB)`);
     const platform = input("platform") || (build.kind === "apk" ? "android" : "ios");
@@ -917,16 +937,36 @@ async function run() {
     r.device = device;
     const record = input("record") !== "false" && platform === "android";
     r.platform = platform;
-    s = unwrap(await api.POST("/v1/projects/{projectId}/sessions", {
-      params: { path: { projectId }, header: { "Idempotency-Key": `gh-${process.env.GITHUB_RUN_ID ?? ""}-${crypto.randomUUID()}` } },
+    const key = `gh-${process.env.GITHUB_RUN_ID ?? ""}-${crypto.randomUUID()}`;
+    const start = () => api.POST("/v1/projects/{projectId}/sessions", {
+      params: { path: { projectId }, header: { "Idempotency-Key": key } },
       body: { device_profile_id: device, ...record ? { record: true } : {} }
-    }));
+    });
+    const started = Date.now();
+    const deadline = started + 20 * 60000;
+    for (let told = false;!s; ) {
+      try {
+        s = unwrap(await start());
+      } catch (e) {
+        if (!phonesBusy(e) || Date.now() > deadline)
+          throw e;
+        if (!told)
+          log(`waiting for a free phone: ${e.message}`);
+        told = true;
+        await sleep(1e4);
+      }
+    }
+    const id = s.id;
+    for (const sig of ["SIGINT", "SIGTERM"])
+      process.once(sig, () => {
+        log("cancelled: stopping the phone");
+        api.POST("/v1/sessions/{sessionId}/stop", { params: { path: { sessionId: id } } }).catch(() => {}).finally(() => process.exit(130));
+      });
     recorded = record;
     r.replay_url = watchUrl(baseUrl, s.id) ?? null;
     output("session-id", s.id);
     output("replay-url", r.replay_url ?? "");
     log(`session ${s.id} on ${device}${r.replay_url ? `: ${r.replay_url}` : ""}`);
-    const deadline = Date.now() + 600000;
     while (!["ready", "running"].includes(s.status)) {
       const w = sessionWaitOutcome(s);
       if (w.kind === "ended" || Date.now() > deadline)
@@ -944,7 +984,7 @@ async function run() {
     if (l.status !== "succeeded")
       throw new Error(`launch ${l.status}: ${l.error ?? l.reason ?? ""}`);
     const name = input("name") || `${process.env.GITHUB_REPOSITORY ?? "ci"} ${process.env.GITHUB_SHA?.slice(0, 7) ?? ""}`.trim();
-    const body = flow ? { name, kind: "maestro", flow_yaml: readFileSync(flow, "utf8") } : { name, kind: "steps", steps: steps ? JSON.parse(readFileSync(steps, "utf8")) : SMOKE };
+    const body = { name, ...test };
     let t = unwrap(await api.POST("/v1/sessions/{sessionId}/test-runs", { params: { path: { sessionId: s.id } }, body }));
     output("test-run-id", t.id);
     const testDeadline = Date.now() + Number(input("timeout-minutes") || 20) * 60000;
@@ -967,8 +1007,8 @@ async function run() {
   log(`result: ${r.status}${r.error ? `: ${r.error}` : ""}`);
   output("status", r.status);
   if (s && recorded) {
-    const file = await saveVideo(api, s.id).catch((e) => (log(`no video: ${e.message}`), ""));
-    output("video-file", file);
+    const file2 = await saveVideo(api, s.id).catch((e) => (log(`no video: ${e.message}`), ""));
+    output("video-file", file2);
   }
   writeFileSync(resultFile(), JSON.stringify(r));
   output("result-file", resultFile());
@@ -983,10 +1023,10 @@ async function saveVideo(api, sessionId) {
       const res = await fetch(art.url);
       if (!res.ok)
         throw new Error(`video download answered ${res.status}`);
-      const file = join(process.env.RUNNER_TEMP ?? ".", `simzo-${sessionId.slice(0, 8)}.mp4`);
-      writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+      const file2 = join(process.env.RUNNER_TEMP ?? ".", `simzo-${sessionId.slice(0, 8)}.mp4`);
+      writeFileSync(file2, Buffer.from(await res.arrayBuffer()));
       log(`video saved (${((art.size_bytes ?? 0) / 1e6).toFixed(1)} MB)`);
-      return file;
+      return file2;
     }
     await sleep(3000);
   }
