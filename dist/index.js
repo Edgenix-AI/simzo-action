@@ -931,11 +931,12 @@ async function run() {
     r.app = build.filename;
     log(`uploaded ${build.filename} (${(build.size_bytes / 1e6).toFixed(1)} MB)`);
     const platform = input("platform") || (build.kind === "apk" ? "android" : "ios");
-    const device = input("device") || pickDevice(unwrap(await api.GET("/v1/device-profiles", { params: { query: { platform } } })).data, platform)?.id;
+    const profiles = unwrap(await api.GET("/v1/device-profiles", { params: { query: { platform } } })).data;
+    const device = input("device") || pickDevice(profiles, platform)?.id;
     if (!device)
       throw new Error(`no ${platform} phone is available right now`);
     r.device = device;
-    const record = input("record") !== "false" && platform === "android";
+    const record = input("record") !== "false" && profiles.find((p) => p.id === device)?.capabilities?.video?.supported === true;
     r.platform = platform;
     const key = `gh-${process.env.GITHUB_RUN_ID ?? ""}-${crypto.randomUUID()}`;
     const start = () => api.POST("/v1/projects/{projectId}/sessions", {

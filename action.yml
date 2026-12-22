@@ -10,7 +10,7 @@ inputs:
   flow: { description: "Path to a Maestro flow .yaml, instead of steps", required: false, default: "" }
   platform: { description: "android or ios (default: from the app file)", required: false, default: "" }
   device: { description: "Device profile id, for example pixel_7_api36 (default: one that is ready now)", required: false, default: "" }
-  record: { description: "Keep a video of the run (Android only; ignored on iOS)", required: false, default: "true" }
+  record: { description: "Keep a video of the run, on phones that can record", required: false, default: "true" }
   comment: { description: "Post or update one comment on the pull request", required: false, default: "true" }
   name: { description: "Test run name", required: false, default: "" }
   project: { description: "Simzo project id (default: your personal project)", required: false, default: "" }
