@@ -1,6 +1,6 @@
 # Simzo phone test
 
-Runs your app on a cloud phone for every pull request, then comments with the result, a replay and a video.
+Runs every test in your repo on a cloud phone for each pull request, then comments with the results, a replay and a video.
 
 ## Setup
 
@@ -21,18 +21,41 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - run: ./gradlew assembleDebug
+      - run: ./gradlew assembleDebug assembleAndroidTest
       - uses: Edgenix-AI/simzo-action@v1
         with:
           api-key: ${{ secrets.SIMZO_API_KEY }}
-          app: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-This installs the app, opens it and takes a picture. The job fails if the app cannot be installed or opened.
+That is all. The action takes the app you just built, finds the tests in your repo, runs every one on a phone, and lists them in one comment.
+
+## Tests it finds
+
+| Tests | Where |
+|---|---|
+| Maestro | A `.maestro` or `maestro` folder. Your `config.yaml` decides which flows run |
+| Espresso | The test APK from `./gradlew assembleAndroidTest` |
+| XCUITest | `Build/Products` from `xcodebuild build-for-testing -sdk iphonesimulator`, on a macOS runner |
+| Appium | Your own command: `appium: npm run e2e` |
+| Simzo steps | `simzo/*.json` |
+
+No tests yet? The app is installed, opened and pictured.
+
+A test that cannot run is listed as `not run`, with the reason. Maestro flows with JavaScript are the usual case.
+
+**Maestro variables.** Pass them like `maestro test -e`:
+
+```yaml
+          flow-env: |
+            USERNAME=demo
+            PASSWORD=${{ secrets.DEMO_PASSWORD }}
+```
+
+**Appium.** Leave your tests as they are. The phone answers at `http://127.0.0.1:4723` while your command runs.
 
 ## Write a test
 
-Add `simzo/steps.json` and set `steps: simzo/steps.json`. The app is already open when the steps start.
+Add `simzo/steps.json`. The app is already open when the steps start.
 
 ```json
 [
@@ -43,22 +66,22 @@ Add `simzo/steps.json` and set `steps: simzo/steps.json`. The app is already ope
 ]
 ```
 
-Already have a Maestro flow? Set `flow: .maestro/login.yaml` instead.
-
 ## Inputs
 
 | Input | Default | |
 |---|---|---|
 | `api-key` | required | Simzo API key |
-| `app` | required | Path to an `.apk` or `.apks`, or an `https://` link to one |
-| `steps` | | Path to a steps file |
-| `flow` | | Path to a Maestro flow |
+| `app` | the app you built | Path to an `.apk`, `.apks` or `.ipa`, or an `https://` link to one |
+| `steps` | | Run only this steps file |
+| `flow` | | Run only this Maestro flow, or folder of flows |
+| `flow-env` | | Variables for the flows, one `NAME=value` per line |
+| `appium` | | The command that starts your Appium tests |
 | `device` | a phone that is free | Device id, for example `pixel_7_api36` |
 | `record` | `true` | Attach a video |
 | `comment` | `true` | Comment on the pull request |
 | `name` | repo and commit | Name of the run |
 | `project` | your personal project | Simzo project id |
-| `timeout-minutes` | `20` | Longest wait for the test |
+| `timeout-minutes` | `20` | Longest time for each test |
 
 Outputs: `status`, `session-id`, `test-run-id`, `replay-url`, `video-url`, `comment-url`.
 
@@ -67,4 +90,4 @@ Outputs: `status`, `session-id`, `test-run-id`, `replay-url`, `video-url`, `comm
 - When all your phones are in use, the job waits up to 20 minutes for a free one.
 - If the job is cancelled, the phone stops too.
 - Pull requests from forks get no secrets, so the test cannot run there.
-- Use test accounts and test data. The app and its video are stored in your Simzo project.
+- Use test accounts and test data. The app, its video and the values in your flows are stored in your Simzo project.
