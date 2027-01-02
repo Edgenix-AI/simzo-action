@@ -2,6 +2,8 @@
 
 Runs every test in your repo on a cloud phone for each pull request, then comments with the results, a replay and a video.
 
+[Website](https://simzo.dev) · [Docs](https://simzo.dev/docs) · [Setup guide](https://simzo.dev/blog/mobile-tests-on-every-pull-request) · [Which test tool to use](https://simzo.dev/blog/maestro-vs-appium-vs-espresso-vs-xcuitest)
+
 ## Setup
 
 1. Create an API key at [simzo.dev](https://simzo.dev/settings/api-keys). Save it in your repo as an Actions secret named `SIMZO_API_KEY`.
