@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Edgenix-AI/simzo",
+  "title": "SIMZO",
+  "description": "Cloud iPhone simulators and Android emulators for AI agents, at $0.50 an hour.",
+  "version": "1.0.0",
+  "websiteUrl": "https://simzo.dev",
+  "icons": [
+    { "src": "https://simzo.dev/apple-icon.png", "mimeType": "image/png", "sizes": ["180x180"] },
+    { "src": "https://simzo.dev/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.simzo.dev/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer followed by your SIMZO API key. Setup: https://simzo.dev/docs/mcp",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
